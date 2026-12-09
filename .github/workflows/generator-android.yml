@@ -856,6 +856,34 @@ jobs:
           fi
           ls -l ./signed-apk/
 
+      # KTO: build without a public rdgen server (rdgen == 'kto').
+      # The APK carries the client config (and a permanent password), and this
+      # repository is public, so it is never uploaded in clear: it is packed into
+      # an AES zip with ZIP_PASSWORD and kept as a 1-day artifact; the operator
+      # downloads it, decrypts locally and deletes the artifact.
+      - name: KTO encrypt APK
+        if: ${{ env.rdgen == 'kto' }}
+        shell: python
+        env:
+          KTO_ZP: ${{ secrets.ZIP_PASSWORD }}
+          KTO_APK: ./signed-apk/${{ env.filename }}-${{ matrix.job.arch }}.apk
+        run: |
+          import os, pyzipper
+          src = os.environ["KTO_APK"]
+          with pyzipper.AESZipFile("kto-apk.zip", "w", compression=pyzipper.ZIP_DEFLATED,
+                                   encryption=pyzipper.WZ_AES) as z:
+              z.setpassword(os.environ["KTO_ZP"].encode())
+              z.write(src, arcname=os.path.basename(src))
+          print("encrypted", os.path.getsize(src), "bytes")
+
+      - name: KTO upload encrypted APK
+        if: ${{ env.rdgen == 'kto' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kto-apk-${{ matrix.job.arch }}
+          path: kto-apk.zip
+          retention-days: 1
+
       - name: send file to rdgen server
         if: ${{ env.rdgen == 'true' }}
         uses: nick-fields/retry@v4
