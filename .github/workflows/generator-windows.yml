@@ -795,6 +795,40 @@ jobs:
         run: |
           mv ./SignOutput/rustdesk.msi "./SignOutput/${{ env.filename }}.msi" || echo "rustdesk"
 
+      # KTO: build without a public rdgen server (rdgen == 'kto').
+      # The exe/msi carry the client config and a permanent password, and this
+      # repository is public, so they are never uploaded in clear: packed into an
+      # AES zip with ZIP_PASSWORD, kept as a 1-day artifact, decrypted by the operator.
+      - name: KTO encrypt exe and msi
+        if: ${{ env.rdgen == 'kto' }}
+        shell: python
+        env:
+          KTO_ZP: ${{ secrets.ZIP_PASSWORD }}
+          KTO_DIR: ./SignOutput
+        run: |
+          import os, subprocess, sys
+          try:
+              import pyzipper
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyzipper"])
+              import pyzipper
+          d = os.environ["KTO_DIR"]
+          files = [f for f in os.listdir(d) if f.endswith((".exe", ".msi"))]
+          with pyzipper.AESZipFile("kto-windows.zip", "w", compression=pyzipper.ZIP_DEFLATED,
+                                   encryption=pyzipper.WZ_AES) as z:
+              z.setpassword(os.environ["KTO_ZP"].encode())
+              for f in files:
+                  z.write(os.path.join(d, f), arcname=f)
+          print("encrypted", files)
+
+      - name: KTO upload encrypted exe and msi
+        if: ${{ env.rdgen == 'kto' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kto-windows-${{ matrix.job.arch }}
+          path: kto-windows.zip
+          retention-days: 1
+
       - name: send file to rdgen server
         if: ${{ env.rdgen == 'true' }}
         uses: nick-fields/retry@v4
